@@ -1,6 +1,6 @@
 # Eyes4AI Text Repair for ComfyUI
 
-Check and repair spelling in photos and AI-generated images. Gemini identifies misspelled words and nearby lettering in the same style. Your image editor proposes the repair. A second Gemini check reads the edited text and compares the lettering with the source before the workflow saves it.
+Check and repair spelling in photos and AI-generated images. Gemini scans the image and overlapping close-ups for typos. The planner gives your editor precise spelling instructions and a cropped view of the original lettering. Gemini transcribes the actual edit and checks its style before it can be saved. The SenseNova example automatically retries failed targets once and reports any words that remain unresolved.
 
 | Start here | What it does |
 | --- | --- |
@@ -24,7 +24,7 @@ If you installed the earlier standalone `eyes4ai_hosted_text_repair` folder, mov
 2. Set `GEMINI_API_KEY` in the environment that launches ComfyUI, then restart the process. In Kaggle use **Add-ons → Secrets** and grant the notebook access.
 3. Run a workflow. Add **Preview Any** to the planner's `repair_report` output to display proposed fixes. Use the review node's report to see what actually passed.
 
-The nodes use Gemini 3.1 Flash-Lite. The analysis call sends a resized copy of the input image to Google. The review call sends before-and-after crops when there are repairs to verify. Free API access depends on region and quota, and Google may use free-tier inputs to improve its services. [Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key) · [Pricing and free-tier data use](https://ai.google.dev/gemini-api/docs/pricing)
+The nodes use Gemini 3.1 Flash-Lite. The analysis call sends a resized copy of the input image to Google, plus overlapping close-ups for larger images. Each review sends before-and-after crops. The scan can plan up to 24 targets per image. Free API access depends on region and quota, and Google may use free-tier inputs to improve its services. [Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key) · [Pricing and free-tier data use](https://ai.google.dev/gemini-api/docs/pricing)
 
 ## Use the nodes with your own image editor
 
@@ -36,7 +36,9 @@ Find the three nodes under **Eyes4AI → Text repair**.
 | **Blend Lettering Into the Original** | Connect the source image to `original`, the editor's decoded images to `edited`, and the planner's `needs_edit` and `repair_regions` to the matching inputs. |
 | **Gemini Spelling and Style Review** | Connect the original image, the blend output as `candidate`, and the planner's `repair_regions`. Connect `image` to **Save Image** and `repair_report` to **Preview Any**. |
 
-The planner can emit several prompt, image, and mask pairs. Use an editor graph that processes one crop per prompt, keeps the framing, and returns one image per crop in the same order. Set its latent or image batch size to **1**. If the prompt widget has no socket, convert it to an input. Where the editor needs width and height, derive those from the reference crop. The blend resizes the decoded crop back to its original dimensions and pastes only the target regions. The review keeps original pixels where spelling or visual matching fails.
+The planner emits aligned lists of prompts, image crops, and masks. It gives distinct words separate jobs unless their editable pixels overlap. Each prompt names the exact replacement, specifies which letters change and where, and describes the matching lettering. Use an editor that keeps the crop framing and returns one image per crop in order. Set its latent or image batch size to **1**. Convert the prompt widget to an input if it has no socket. Derive width and height from the reference crop when needed.
+
+To add an automatic retry, connect the first review node's `retry_instruction`, `retry_crops`, and optionally `retry_masks` to a second editor pass. Use the first review's `image` as the second blend's original image and `needs_retry` and `retry_regions` for its other inputs. Review that blend again with the same original and retry regions. Connect the first review's report to the second review's `prior_report`, then save the second review's image. The second editor runs only when there are rejected repairs to retry. The SenseNova example has all of these connections.
 
 ## Run the SenseNova example
 
@@ -48,7 +50,7 @@ The planner can emit several prompt, image, and mask pairs. Use an editor graph 
    | `sensenova_u1.6_8b_mot_int8_convrot.safetensors` | `ComfyUI/models/checkpoints/` |
    | `sensenova_u1.6_8b_mot_8step_lora_bf16.safetensors` | `ComfyUI/models/loras/` |
 
-3. Import the [example workflow](examples/sensenova-u1-6-text-repair.json), upload one broken-text image, and click **Run**. The weights total 18.44 GB before runtime files and outputs. You can also start with the [Eyes4AI Kaggle notebook](https://www.kaggle.com/code/eyeforai/sensenova-u1-6-automatic-text-repair).
+3. Import the [example workflow](examples/sensenova-u1-6-text-repair.json), upload one broken-text image, and click **Run**. Read **Repair results and remaining typos** to see what was applied and what still needs attention. The weights total 18.44 GB before runtime files and outputs. The [Eyes4AI Kaggle notebook](https://www.kaggle.com/code/eyeforai/sensenova-u1-6-automatic-text-repair) shows how to set up the model on Kaggle.
 
 The check-only and full repair graphs were tested with simulated Gemini responses and a local ComfyUI CPU editor substitute. Visual results depend on the selected image editor and input. Live Gemini, SenseNova on Kaggle T4, and other image models have not been verified for this standalone release.
 
